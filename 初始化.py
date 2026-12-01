@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import re
 import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -52,8 +53,47 @@ def register_entry(path: Path) -> None:
         guide.write(prefix + newline.join([text.encode(), b"", ENTRY.encode(), b""]))
 
 
+def update_progress_index(context: Path) -> None:
+    """为已有进度索引补齐固定入口，替换原版导航，保留用户的事项表和正文。"""
+    relative = Path("进度/进度索引.md")
+    target = context / relative
+    original = target.read_bytes()
+    text = original.decode("utf-8")
+    template = (TEMPLATE / relative).read_text(encoding="utf-8")
+    routes = re.findall(r"^(- \[[^\]]+\]\(([^)]+)\).*)$", template, re.MULTILINE)
+    linked_paths = {Path(link.split("#", 1)[0]) for link in re.findall(r"\]\(([^)]+)\)", text)}
+    missing = [line for line, filename in routes if Path(filename) not in linked_paths]
+    if not missing:
+        return
+
+    newline = "\r\n" if "\r\n" in text else "\n"
+    navigation = newline.join(missing)
+    old_intro = "从这里找到上次的停点。名称沿用平时聊天时使用的说法。同一件事跨多次聊天，持续更新同一份进度正文。"
+    old_form = "填写入口见[进度模板](进度模板.md)。"
+    old_navigation = newline + old_intro + newline * 2 + old_form + "[返回总索引](../总索引.md)"
+    if old_navigation in text:
+        replacement = newline + navigation + newline * 2 + "[返回总索引](../总索引.md)"
+        updated = text.replace(old_navigation, replacement, 1)
+    else:
+        updated = text + newline * 2 + navigation + newline
+
+    with NamedTemporaryFile(dir=target.parent, delete=False) as staged:
+        staging_path = Path(staged.name)
+    try:
+        updated_bytes = updated.encode("utf-8")
+        staging_path.write_bytes(updated_bytes)
+        staging_path.chmod(target.stat().st_mode & 0o777)
+        existing = target.read_bytes()
+        if existing == original:
+            staging_path.replace(target)
+        elif existing != updated_bytes:
+            raise ValueError("进度索引在初始化期间有其他修改，请重试。")
+    finally:
+        staging_path.unlink(missing_ok=True)
+
+
 def initialize(project: Path) -> None:
-    """在目标项目补齐模板，再登记 Codex 新会话实际使用的根目录指引。"""
+    """补齐目标项目的模板及进度导航，再登记 Codex 新会话使用的根目录指引。"""
     project = project.resolve(strict=True)
     if not project.is_dir() or project == TEMPLATE.parent or TEMPLATE in (project, *project.parents):
         raise ValueError("请选择用于实际工作的目标项目目录。")
@@ -64,6 +104,7 @@ def initialize(project: Path) -> None:
         add_missing_file(source, target)
     if not (project / "工作上下文" / "总索引.md").is_file():
         raise ValueError("缺少工作上下文总索引，无法登记项目指引。")
+    update_progress_index(project / "工作上下文")
     register_entry(project / "AGENTS.md")
     override = project / "AGENTS.override.md"
     if override.is_file() and override.read_bytes().strip():
