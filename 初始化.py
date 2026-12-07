@@ -53,15 +53,17 @@ def register_entry(path: Path) -> None:
         guide.write(prefix + newline.join([text.encode(), b"", ENTRY.encode(), b""]))
 
 
-def update_progress_index(context: Path) -> None:
-    """为已有进度索引补齐固定入口，替换原版导航，保留用户的事项表和正文。"""
-    relative = Path("进度/进度索引.md")
+def complete_index(context: Path, relative: Path) -> None:
+    """按模板中以链接开头的列表项补齐固定导航，保留已登记的入口和用户正文。"""
     target = context / relative
     original = target.read_bytes()
     text = original.decode("utf-8")
     template = (TEMPLATE / relative).read_text(encoding="utf-8")
     routes = re.findall(r"^(- \[[^\]]+\]\(([^)]+)\).*)$", template, re.MULTILINE)
-    linked_paths = {Path(link.split("#", 1)[0]) for link in re.findall(r"\]\(([^)]+)\)", text)}
+    linked_paths = {
+        Path(link.strip("<>").split("#", 1)[0])
+        for link in re.findall(r"\]\(([^)]+)\)", text)
+    }
     missing = [line for line, filename in routes if Path(filename) not in linked_paths]
     if not missing:
         return
@@ -71,7 +73,7 @@ def update_progress_index(context: Path) -> None:
     old_intro = "从这里找到上次的停点。名称沿用平时聊天时使用的说法。同一件事跨多次聊天，持续更新同一份进度正文。"
     old_form = "填写入口见[进度模板](进度模板.md)。"
     old_navigation = newline + old_intro + newline * 2 + old_form + "[返回总索引](../总索引.md)"
-    if old_navigation in text:
+    if relative == Path("进度/进度索引.md") and old_navigation in text:
         replacement = newline + navigation + newline * 2 + "[返回总索引](../总索引.md)"
         updated = text.replace(old_navigation, replacement, 1)
     else:
@@ -87,24 +89,26 @@ def update_progress_index(context: Path) -> None:
         if existing == original:
             staging_path.replace(target)
         elif existing != updated_bytes:
-            raise ValueError("进度索引在初始化期间有其他修改，请重试。")
+            raise ValueError(f"{relative} 在初始化期间有其他修改，请重试。")
     finally:
         staging_path.unlink(missing_ok=True)
 
 
 def initialize(project: Path) -> None:
-    """补齐目标项目的模板及进度导航，再登记 Codex 新会话使用的根目录指引。"""
+    """补齐模板、进度和会话入口，最后登记 Codex 新会话使用的根目录指引。"""
     project = project.resolve(strict=True)
     if not project.is_dir() or project == TEMPLATE.parent or TEMPLATE in (project, *project.parents):
         raise ValueError("请选择用于实际工作的目标项目目录。")
+    context = project / "工作上下文"
     for source in sorted(TEMPLATE.rglob("*.md")):
-        target = project / "工作上下文" / source.relative_to(TEMPLATE)
+        target = context / source.relative_to(TEMPLATE)
         if target.resolve() != target:
             raise ValueError(f"目标模板路径经过符号链接，请核对 {target}")
         add_missing_file(source, target)
-    if not (project / "工作上下文" / "总索引.md").is_file():
+    if not (context / "总索引.md").is_file():
         raise ValueError("缺少工作上下文总索引，无法登记项目指引。")
-    update_progress_index(project / "工作上下文")
+    complete_index(context, Path("进度/进度索引.md"))
+    complete_index(context, Path("总索引.md"))
     register_entry(project / "AGENTS.md")
     override = project / "AGENTS.override.md"
     if override.is_file() and override.read_bytes().strip():
