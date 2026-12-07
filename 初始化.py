@@ -78,7 +78,7 @@ def complete_index(context: Path, relative: Path) -> None:
 
 
 def initialize(project: Path) -> None:
-    """补齐模板、进度和会话入口，再将阅读入口及会话维护与协作规范写入项目指引。"""
+    """补齐模板、进度和会话入口，再将阅读入口及会话补录、维护与协作规范写入项目指引。"""
     project = project.resolve(strict=True)
     if not project.is_dir() or project == TEMPLATE.parent or TEMPLATE in (project, *project.parents):
         raise ValueError("请选择用于实际工作的目标项目目录。")
