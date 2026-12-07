@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from 项目指引 import register_project
+
 
 TEMPLATE = Path(__file__).resolve().parent / "工作上下文"
 ENTRY = (
@@ -32,25 +34,6 @@ def add_missing_file(source: Path, target: Path) -> None:
                 raise
     finally:
         staging_path.unlink()
-
-
-def register_entry(path: Path) -> None:
-    """追加一次接续入口，保留已有指引的字节和换行格式。"""
-    from fcntl import LOCK_EX, flock
-
-    if path.is_symlink():
-        raise ValueError(f"{path.name} 是符号链接，请核对其指向后合并项目入口。")
-    with path.open("a+b") as guide:
-        flock(guide, LOCK_EX)
-        guide.seek(0)
-        previous = guide.read()
-        if ENTRY in previous.decode("utf-8-sig").splitlines():
-            return
-        newline = b"\r\n" if b"\r\n" in previous else b"\n"
-        separator = newline * 2 if previous and not previous.endswith(b"\n") else newline
-        prefix = separator if previous.strip() else b""
-        text = "## 工作上下文" if previous.strip() else "# 项目指引"
-        guide.write(prefix + newline.join([text.encode(), b"", ENTRY.encode(), b""]))
 
 
 def complete_index(context: Path, relative: Path) -> None:
@@ -95,7 +78,7 @@ def complete_index(context: Path, relative: Path) -> None:
 
 
 def initialize(project: Path) -> None:
-    """补齐模板、进度和会话入口，最后登记 Codex 新会话使用的根目录指引。"""
+    """补齐模板、进度和会话入口，再将阅读入口和主动维护规范写入项目指引。"""
     project = project.resolve(strict=True)
     if not project.is_dir() or project == TEMPLATE.parent or TEMPLATE in (project, *project.parents):
         raise ValueError("请选择用于实际工作的目标项目目录。")
@@ -109,10 +92,7 @@ def initialize(project: Path) -> None:
         raise ValueError("缺少工作上下文总索引，无法登记项目指引。")
     complete_index(context, Path("进度/进度索引.md"))
     complete_index(context, Path("总索引.md"))
-    register_entry(project / "AGENTS.md")
-    override = project / "AGENTS.override.md"
-    if override.is_file() and override.read_bytes().strip():
-        register_entry(override)
+    register_project(project, ENTRY)
 
 
 if __name__ == "__main__":
